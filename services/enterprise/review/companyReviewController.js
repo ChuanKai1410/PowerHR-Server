@@ -1,3 +1,4 @@
+import { filterReviews } from './reviewFilters.js';
 import mongoose from 'mongoose';
 import ApiError from '../../../util/ApiError.js';
 import Company from '../../../models/enterprise/company/company.js';
@@ -16,21 +17,22 @@ const publicFields =
     'company reviewTitle reviewContent salaryRange rating workCultureRating managementRating careerGrowthRating createdAt';
 
 export default class CompanyReviewController {
-    async viewCompanyReview({ companyId, page = '1' }) {
+    async viewCompanyReview({ companyId, page = '1', ...filters }) {
         if (typeof page !== 'string' || !/^[1-9]\d{0,5}$/.test(page)) throw new ApiError(400, 'Invalid page.');
-        const match = { reviewStatus: 'approved' };
+        const scope = { reviewStatus: 'approved' };
         let company;
         if (companyId !== undefined) {
-            match.company = requireId(companyId);
-            company = await Company.findById(match.company).select('name').lean();
+            scope.company = requireId(companyId);
+            company = await Company.findById(scope.company).select('name').lean();
             if (!company) throw new ApiError(404, 'Company not found.');
         }
 
-        const [items, [stats]] = await Promise.all([
+        const { match, order } = await filterReviews(filters, scope);
+        const [items, [stats], salaryRanges] = await Promise.all([
             CompanyReview.find(match)
                 .select(publicFields)
                 .populate('company', 'name')
-                .sort({ createdAt: -1, _id: -1 })
+                .sort(order)
                 .skip((Number(page) - 1) * pageSize)
                 .limit(pageSize)
                 .lean(),
@@ -40,6 +42,7 @@ export default class CompanyReviewController {
                 { $sort: { count: -1, _id: 1 } },
                 { $group: { _id: null, total: { $sum: '$count' }, sum: { $sum: '$score' }, top: { $first: '$_id' } } },
             ]),
+            CompanyReview.distinct('salaryRange', scope),
         ]);
 
         const top = stats && (company || (await Company.findById(stats.top).select('name').lean()));
@@ -51,6 +54,7 @@ export default class CompanyReviewController {
         for (const { review, ...response } of responses) byReview.get(String(review)).push(response);
         return {
             company,
+            salaryRanges: salaryRanges.filter(Boolean).sort(),
             items: items.map((item) => ({ ...item, responses: byReview.get(String(item._id)) })),
             page: Number(page),
             pageSize,
