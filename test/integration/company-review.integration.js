@@ -8,6 +8,7 @@ import authPlugin from '../../plugins/auth.js';
 import routes from '../../routes/reviews/index.js';
 import CompanyReview from '../../models/enterprise/review/companyReview.js';
 import ReviewResponse from '../../models/enterprise/review/reviewResponse.js';
+import { aggregateReviewPeriod } from '../../models/enterprise/review/reviewAnalyticsReport.js';
 import { fixtureDatabase, seedLoginAccounts } from '../fixtures/login-accounts.js';
 
 let app, db, accounts, companies;
@@ -149,5 +150,41 @@ describe('UCP48 • company selection', () => {
         const result = await call('applicant', '/companies?search=company%20b');
         expect(result.json()).toEqual({ items: [{ _id: companies[1].id, name: companies[1].name }], hasMore: false });
         expect((await call('hr', '/companies')).statusCode).toBe(403);
+    });
+});
+
+describe('UCP51 • report calculations', () => {
+    const generatedAt = new Date('2026-03-16T10:00:00Z');
+    it('counts six local months, including zero months, across a year boundary', async () => {
+        const entries = [
+            ['2025-09-30T15:59:59Z', 1], // Outside October in Malaysia
+            ['2025-09-30T16:00:00Z', 5],
+            ['2026-03-10T10:00:00Z', 3],
+            ['2026-03-20T10:00:00Z', 2], // After the report date
+        ];
+        for (const [date, rating] of entries) {
+            await record(0, { applicant: new mongoose.Types.ObjectId(), createdAt: new Date(date), rating });
+        }
+        await record(1, { createdAt: generatedAt });
+        await record(0, { reviewStatus: 'pending', createdAt: generatedAt });
+        const result = await aggregateReviewPeriod(companies[0]._id, 6, generatedAt);
+        expect(result).toMatchObject({
+            totalReviews: 2,
+            averageRating: 4,
+            averageManagementRating: 4,
+            averageWorkCultureRating: 5,
+            averageCareerGrowthRating: 4,
+        });
+        expect(result.monthly[0].month).toBe('2025-10');
+        expect(result.monthly.map((row) => row.count)).toEqual([1, 0, 0, 0, 0, 1]);
+        expect(result.distribution.map((row) => row.count)).toEqual([1, 0, 1, 0, 0]);
+    });
+    it('returns zero without fabricating averages and rejects unknown periods', async () => {
+        const empty = await aggregateReviewPeriod(companies[0]._id, 6, generatedAt);
+        expect(empty.totalReviews).toBe(0);
+        expect(empty.averageRating).toBeUndefined();
+        await expect(aggregateReviewPeriod(companies[0]._id, 0, generatedAt)).rejects.toThrow(
+            'Invalid reporting period',
+        );
     });
 });
