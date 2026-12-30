@@ -17,6 +17,31 @@ const publicFields =
     'company reviewTitle reviewContent salaryRange rating workCultureRating managementRating careerGrowthRating createdAt';
 
 export default class CompanyReviewController {
+    async manageReviewResponse(principal, reviewId, body) {
+        const review = requireId(reviewId);
+        if (
+            !body ||
+            Object.keys(body).some((key) => key !== 'responseContent') ||
+            typeof body.responseContent !== 'string' ||
+            !body.responseContent.trim() ||
+            body.responseContent.trim().length > 2000
+        ) {
+            throw new ApiError(400, 'Enter a response of 1 to 2,000 characters.');
+        }
+        const visible = await CompanyReview.exists({
+            _id: review,
+            company: principal.company,
+            reviewStatus: 'approved',
+        });
+        if (!visible) throw new ApiError(404, 'Review not found.');
+        const response = await ReviewResponse.create({
+            review,
+            respondedBy: principal._id,
+            responseContent: body.responseContent,
+        });
+        return { _id: response._id, responseContent: response.responseContent, createdAt: response.createdAt };
+    }
+
     async viewCompanyReview({ companyId, page = '1', ...filters }) {
         if (typeof page !== 'string' || !/^[1-9]\d{0,5}$/.test(page)) throw new ApiError(400, 'Invalid page.');
         const scope = { reviewStatus: 'approved' };
