@@ -1,4 +1,4 @@
-import { filterReviews } from './reviewFilters.js';
+import { filterReviews, searchName } from './reviewFilters.js';
 import mongoose from 'mongoose';
 import ApiError from '../../../util/ApiError.js';
 import Company from '../../../models/enterprise/company/company.js';
@@ -17,6 +17,16 @@ const publicFields =
     'company reviewTitle reviewContent salaryRange rating workCultureRating managementRating careerGrowthRating createdAt';
 
 export default class CompanyReviewController {
+    async findReviewCompanies({ search = '' }) {
+        const query = search === '' ? {} : { name: searchName(search) };
+        const companies = await Company.find(query)
+            .select('name address.city address.state')
+            .sort({ name: 1, _id: 1 })
+            .limit(21)
+            .lean();
+        return { items: companies.slice(0, 20), hasMore: companies.length > 20 };
+    }
+
     async manageReviewResponse(principal, reviewId, body) {
         const review = requireId(reviewId);
         if (

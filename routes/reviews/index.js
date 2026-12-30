@@ -25,5 +25,6 @@ export default async function companyReviewRoutes(fastify) {
         return reply.code(201).send(response);
     });
 
+    fastify.get('/companies', applicant, (request) => facade.findReviewCompanies(request.query));
     fastify.get('/', applicant, (request) => facade.viewCompanyReview(request.query));
 }

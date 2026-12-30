@@ -143,3 +143,11 @@ describe('UCP50 • official responses', () => {
         expect(await ReviewResponse.countDocuments()).toBe(0);
     });
 });
+
+describe('UCP48 • company selection', () => {
+    it('finds companies with no reviews and omits private contact data', async () => {
+        const result = await call('applicant', '/companies?search=company%20b');
+        expect(result.json()).toEqual({ items: [{ _id: companies[1].id, name: companies[1].name }], hasMore: false });
+        expect((await call('hr', '/companies')).statusCode).toBe(403);
+    });
+});
