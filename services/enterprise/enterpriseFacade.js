@@ -1,3 +1,4 @@
+import CompanyReviewController from './review/companyReviewController.js';
 import CompanyController from './company/companyController.js';
 import FormController from './form/formController.js';
 import AuthController from '../auth/authController.js';
@@ -7,6 +8,7 @@ import LogController from './log/logController.js';
 
 class EnterpriseFacade {
     constructor() {
+        this.companyReviewController = new CompanyReviewController();
         this.companyController = new CompanyController();
         this.formController = new FormController();
         this.authController = new AuthController();
@@ -18,6 +20,10 @@ class EnterpriseFacade {
     //Applicant
     async findByIdAndUpdateApplicant(applicantId, args) {
         return await this.userFactory.findByIdAndUpdateApplicant(applicantId, args);
+    }
+
+    viewCompanyReview(criteria) {
+        return this.companyReviewController.viewCompanyReview(criteria);
     }
 
     // Company

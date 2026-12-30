@@ -1,0 +1,62 @@
+import mongoose from 'mongoose';
+import ApiError from '../../../util/ApiError.js';
+import Company from '../../../models/enterprise/company/company.js';
+import CompanyReview from '../../../models/enterprise/review/companyReview.js';
+import ReviewResponse from '../../../models/enterprise/review/reviewResponse.js';
+
+export function requireId(value) {
+    if (typeof value !== 'string' || !mongoose.isObjectIdOrHexString(value)) {
+        throw new ApiError(400, 'Invalid identifier.');
+    }
+    return new mongoose.Types.ObjectId(value);
+}
+
+const pageSize = 10;
+const publicFields =
+    'company reviewTitle reviewContent salaryRange rating workCultureRating managementRating careerGrowthRating createdAt';
+
+export default class CompanyReviewController {
+    async viewCompanyReview({ companyId, page = '1' }) {
+        if (typeof page !== 'string' || !/^[1-9]\d{0,5}$/.test(page)) throw new ApiError(400, 'Invalid page.');
+        const match = { reviewStatus: 'approved' };
+        let company;
+        if (companyId !== undefined) {
+            match.company = requireId(companyId);
+            company = await Company.findById(match.company).select('name').lean();
+            if (!company) throw new ApiError(404, 'Company not found.');
+        }
+
+        const [items, [stats]] = await Promise.all([
+            CompanyReview.find(match)
+                .select(publicFields)
+                .populate('company', 'name')
+                .sort({ createdAt: -1, _id: -1 })
+                .skip((Number(page) - 1) * pageSize)
+                .limit(pageSize)
+                .lean(),
+            CompanyReview.aggregate([
+                { $match: match },
+                { $group: { _id: '$company', count: { $sum: 1 }, score: { $sum: '$rating' } } },
+                { $sort: { count: -1, _id: 1 } },
+                { $group: { _id: null, total: { $sum: '$count' }, sum: { $sum: '$score' }, top: { $first: '$_id' } } },
+            ]),
+        ]);
+
+        const top = stats && (company || (await Company.findById(stats.top).select('name').lean()));
+        const responses = await ReviewResponse.find({ review: { $in: items.map((item) => item._id) } })
+            .select('review responseContent createdAt')
+            .sort({ createdAt: 1, _id: 1 })
+            .lean();
+        const byReview = new Map(items.map((item) => [String(item._id), []]));
+        for (const { review, ...response } of responses) byReview.get(String(review)).push(response);
+        return {
+            company,
+            items: items.map((item) => ({ ...item, responses: byReview.get(String(item._id)) })),
+            page: Number(page),
+            pageSize,
+            total: stats?.total ?? 0,
+            averageRating: stats ? stats.sum / stats.total : null,
+            mostReviewed: top?.name ?? null,
+        };
+    }
+}
