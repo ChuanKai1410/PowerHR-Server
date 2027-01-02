@@ -1,3 +1,5 @@
+import Employee from '../../../models/users/employee.js';
+import { aggregateReviewPeriod } from '../../../models/enterprise/review/reviewAnalyticsReport.js';
 import Job from '../../../models/enterprise/job/job.js';
 import { acceptedCompanies, remainingReviews, validateReview, publishReview } from './submission.js';
 import { filterReviews, searchName } from './reviewFilters.js';
@@ -43,6 +45,32 @@ export default class CompanyReviewController {
             throw new ApiError(403, 'An accepted application at this company is required.');
         }
         return publishReview(applicant, company, data);
+    }
+
+    async generateReviewAnalyticsReport(company, query) {
+        const { months = '6' } = query;
+        if (Object.keys(query).some((k) => k !== 'months') || !['1', '3', '6', '12'].includes(months)) {
+            throw new ApiError(400, 'Choose a period of 1, 3, 6 or 12 months.');
+        }
+        const employer = await Company.findById(company).select('name').lean();
+        if (!employer) throw new ApiError(404, 'Company not found.');
+        const report = await aggregateReviewPeriod(employer._id, Number(months));
+        if (report.totalReviews < 2) throw new ApiError(422, 'Insufficient Review Data.');
+        const [industries, employees] = await Promise.all([
+            Job.distinct('industry', { company }),
+            Employee.countDocuments({
+                company,
+                hireDate: { $lte: report.generatedAt },
+                $or: [{ terminationDate: null }, { terminationDate: { $gt: report.generatedAt } }],
+            }),
+        ]);
+        return {
+            ...report,
+            companyName: employer.name,
+            industries: industries.filter(Boolean).sort(),
+            employees,
+            months: Number(months),
+        };
     }
 
     async manageReviewResponse(principal, reviewId, body) {

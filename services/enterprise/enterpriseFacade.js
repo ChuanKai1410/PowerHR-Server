@@ -30,6 +30,10 @@ class EnterpriseFacade {
         return this.companyReviewController.findReviewCompanies(applicant, criteria);
     }
 
+    generateReviewAnalyticsReport(company, criteria) {
+        return this.companyReviewController.generateReviewAnalyticsReport(company, criteria);
+    }
+
     manageReviewResponse(principal, reviewId, body) {
         return this.companyReviewController.manageReviewResponse(principal, reviewId, body);
     }

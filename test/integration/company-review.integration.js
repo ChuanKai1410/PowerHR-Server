@@ -297,3 +297,46 @@ it('UCP49 intersects industry, company name and rating without duplicating revie
     });
     expect((await call('applicant', '?industry=unknown')).statusCode).toBe(400);
 });
+
+describe('UCP51 • HR analytics API', () => {
+    it('TC024_02 suppresses results until two approved reviews exist for this employer in the selected period', async () => {
+        await record();
+        await record(1);
+        await record(0, { reviewStatus: 'pending' });
+        await record(0, { createdAt: new Date('2000-01-01') });
+        const result = await call('hr', '/hr/analytics?months=6');
+        expect(result.statusCode).toBe(422);
+        expect(result.json()).toEqual({ error: 'Insufficient Review Data.' });
+        await record(0, { rating: 1 });
+        expect((await call('hr', '/hr/analytics')).json().totalReviews).toBe(2);
+    });
+    it('TC024_01 derives sentiment from the overall rating only and isolates each employer', async () => {
+        await hire();
+        await hire(0, 'other-applicant', 'Accepted', 'finance');
+        for (const rating of [1, 2, 3, 4, 5, 5]) await record(0, { rating, applicant: new mongoose.Types.ObjectId() });
+        await record(1, { rating: 1 });
+        const result = await call('hr', '/hr/analytics?months=6');
+        expect(result.statusCode).toBe(200);
+        const report = result.json();
+        expect(report).toMatchObject({
+            companyName: companies[0].name,
+            industries: ['finance', 'technical'],
+            totalReviews: 6,
+            employees: 2,
+            averageSalaryRating: 4,
+            averageWorkLifeBalanceRating: 3,
+            sentiment: { positive: 3, neutral: 1, negative: 2 },
+        });
+        expect(report.averageRating).toBeCloseTo(20 / 6);
+        expect(report.monthly).toHaveLength(6);
+        expect(report.distribution.map((d) => d.count)).toEqual([2, 1, 1, 1, 1]);
+        expect(result.body).not.toContain('reviewContent');
+        expect((await call('other-hr', '/hr/analytics')).statusCode).toBe(422);
+    });
+    it('denies non-HR roles, invalid periods and company overrides', async () => {
+        for (const role of ['applicant', 'company-admin', 'sysadmin'])
+            expect((await call(role, '/hr/analytics')).statusCode).toBe(403);
+        for (const q of ['months=0', 'months=6&months=3', 'companyId=' + companies[1].id])
+            expect((await call('hr', '/hr/analytics?' + q)).statusCode).toBe(400);
+    });
+});

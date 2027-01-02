@@ -17,6 +17,10 @@ export default async function companyReviewRoutes(fastify) {
         return reply.code(500).send({ error: 'Review service unavailable. Please try again.' });
     });
 
+    fastify.get('/hr/analytics', hr, (request, reply) => {
+        reply.header('Cache-Control', 'private, no-store');
+        return facade.generateReviewAnalyticsReport(request.principal.company, request.query);
+    });
     fastify.get('/hr', hr, (request) =>
         facade.viewCompanyReview({ ...request.query, companyId: String(request.principal.company) }),
     );

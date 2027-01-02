@@ -24,6 +24,8 @@ export async function aggregateReviewPeriod(company, months, generatedAt = new D
                             totalReviews: { $sum: 1 },
                             averageRating: { $avg: '$rating' },
                             averageWorkCultureRating: { $avg: '$workCultureRating' },
+                            averageSalaryRating: { $avg: '$salaryRating' },
+                            averageWorkLifeBalanceRating: { $avg: '$workLifeBalanceRating' },
                             averageManagementRating: { $avg: '$managementRating' },
                             averageCareerGrowthRating: { $avg: '$careerGrowthRating' },
                         },
@@ -50,5 +52,9 @@ export async function aggregateReviewPeriod(company, months, generatedAt = new D
         stars,
         count: data.distribution.find((row) => row._id === stars)?.count ?? 0,
     }));
-    return { generatedAt, start, monthly, distribution, ...(data.summary[0] ?? { totalReviews: 0 }) };
+    const sentiment = { positive: 0, neutral: 0, negative: 0 };
+    for (const { stars, count } of distribution) {
+        sentiment[stars >= 4 ? 'positive' : stars === 3 ? 'neutral' : 'negative'] += count;
+    }
+    return { generatedAt, start, monthly, distribution, sentiment, ...(data.summary[0] ?? { totalReviews: 0 }) };
 }
