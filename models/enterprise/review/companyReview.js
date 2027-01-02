@@ -9,6 +9,11 @@ const companyReviewSchema = new Schema(
         reviewTitle: { type: String, required: true, trim: true, maxlength: 140 },
         reviewContent: { type: String, required: true, trim: true, maxlength: 4000 },
         salaryRange: { type: String, trim: true, maxlength: 60 },
+        slot: { type: Number, enum: [1, 2, 3], immutable: true, select: false },
+        jobTitle: { type: String, trim: true, maxlength: 100 },
+        employmentType: { type: String, trim: true, maxlength: 30 },
+        salaryRating: score,
+        workLifeBalanceRating: score,
         rating: score,
         workCultureRating: score,
         careerGrowthRating: score,
@@ -17,6 +22,14 @@ const companyReviewSchema = new Schema(
     { timestamps: true },
 );
 
+companyReviewSchema.index(
+    { applicant: 1, company: 1, slot: 1 },
+    {
+        unique: true,
+        partialFilterExpression: { slot: { $exists: true } },
+        name: 'unique_applicant_company_review_slot',
+    },
+);
 companyReviewSchema.index({ company: 1, reviewStatus: 1, createdAt: -1, _id: -1 });
 companyReviewSchema.index({ reviewStatus: 1, createdAt: -1, _id: -1 });
 export default mongoose.model('CompanyReview', companyReviewSchema);

@@ -22,8 +22,12 @@ class EnterpriseFacade {
         return await this.userFactory.findByIdAndUpdateApplicant(applicantId, args);
     }
 
-    findReviewCompanies(criteria) {
-        return this.companyReviewController.findReviewCompanies(criteria);
+    submitCompanyReview(applicant, body) {
+        return this.companyReviewController.submitCompanyReview(applicant, body);
+    }
+
+    findReviewCompanies(applicant, criteria) {
+        return this.companyReviewController.findReviewCompanies(applicant, criteria);
     }
 
     manageReviewResponse(principal, reviewId, body) {

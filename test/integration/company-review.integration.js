@@ -1,3 +1,4 @@
+import { Application, Posting, Job } from '../../models/enterprise/job/index.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { MongoMemoryServer } from 'mongodb-memory-server';
@@ -31,7 +32,7 @@ beforeAll(async () => {
     await app.ready();
 });
 beforeEach(async () => {
-    await Promise.all([CompanyReview.deleteMany({}), ReviewResponse.deleteMany({})]);
+    await Promise.all([CompanyReview, ReviewResponse, Job, Posting, Application].map((model) => model.deleteMany({})));
 });
 afterAll(async () => {
     await app?.close();
@@ -53,6 +54,8 @@ function record(company = 0, fields = {}) {
         reviewContent: 'Weekly mentoring sessions',
         rating: 5,
         workCultureRating: 5,
+        salaryRating: 4,
+        workLifeBalanceRating: 3,
         careerGrowthRating: 4,
         managementRating: 4,
         reviewStatus: 'approved',
@@ -145,14 +148,6 @@ describe('UCP50 • official responses', () => {
     });
 });
 
-describe('UCP48 • company selection', () => {
-    it('finds companies with no reviews and omits private contact data', async () => {
-        const result = await call('applicant', '/companies?search=company%20b');
-        expect(result.json()).toEqual({ items: [{ _id: companies[1].id, name: companies[1].name }], hasMore: false });
-        expect((await call('hr', '/companies')).statusCode).toBe(403);
-    });
-});
-
 describe('UCP51 • report calculations', () => {
     const generatedAt = new Date('2026-03-16T10:00:00Z');
     it('counts six local months, including zero months, across a year boundary', async () => {
@@ -186,5 +181,100 @@ describe('UCP51 • report calculations', () => {
         await expect(aggregateReviewPeriod(companies[0]._id, 0, generatedAt)).rejects.toThrow(
             'Invalid reporting period',
         );
+    });
+});
+
+async function hire(index = 0, applicant = 'applicant', statusType = 'Accepted', industry = 'technical') {
+    const job = await Job.create({
+        title: 'Engineer',
+        company: companies[index]._id,
+        employmentType: 'full-time',
+        industry,
+        environment: 'Office',
+    });
+    const posting = await Posting.create({
+        job: job._id,
+        createdBy: accounts.hr._id,
+        description: 'Test posting',
+        qualification: 'Diploma',
+    });
+    return Application.create({ applicant: accounts[applicant]._id, posting: posting._id, status: { statusType } });
+}
+function submission(index = 0) {
+    return {
+        companyId: companies[index].id,
+        reviewTitle: 'Mentoring',
+        reviewContent: 'Helpful colleagues',
+        rating: 5,
+        salaryRating: 2,
+        workLifeBalanceRating: 3,
+        managementRating: 4,
+        careerGrowthRating: 3,
+        workCultureRating: 5,
+    };
+}
+describe('UCP48 • structured anonymous publication', () => {
+    it('TC021_01 shows eligible companies, validates again and immediately publishes without identity', async () => {
+        const application = await hire(1);
+        const choices = await call('applicant', '/companies?search=company%20b');
+        expect(choices.json()).toEqual({ items: [{ _id: companies[1].id, name: companies[1].name, remaining: 3 }] });
+        const created = await call('applicant', '', submission(1));
+        expect(created.statusCode).toBe(201);
+        const feed = await call('other-hr', '/hr');
+        expect(feed.json().items[0]).toMatchObject({ rating: 5, salaryRating: 2, workLifeBalanceRating: 3 });
+        for (const result of [created, feed])
+            for (const secret of ['applicant', accounts.applicant.id, 'slot', 'email', application.id])
+                expect(result.body).not.toContain(secret);
+        expect((await call('applicant', '/companies')).json().items[0].remaining).toBe(2);
+        await Application.updateOne({ _id: application._id }, { $set: { 'status.statusType': 'Rejected' } });
+        expect((await call('applicant', '', submission(1))).statusCode).toBe(403);
+    });
+    it('rejects unrelated, unaccepted and non-applicant submissions', async () => {
+        await hire(0, 'applicant', 'Pending');
+        await hire(0, 'other-applicant');
+        await hire(1);
+        expect((await call('applicant', '', submission())).statusCode).toBe(403);
+        for (const role of ['hr', 'company-admin', 'sysadmin']) {
+            expect((await call(role, '', submission())).statusCode).toBe(403);
+            expect((await call(role, '/companies')).statusCode).toBe(403);
+        }
+        expect(await CompanyReview.countDocuments()).toBe(0);
+    });
+    it('TC021_02 enforces all six integer scores, nonblank text and server ownership', async () => {
+        await hire();
+        for (const patch of [
+            { rating: null },
+            { salaryRating: '5' },
+            { workLifeBalanceRating: 6 },
+            { careerGrowthRating: 1.5 },
+            { managementRating: 0 },
+            { workCultureRating: undefined },
+            { reviewTitle: ' ' },
+            { reviewContent: '' },
+            { slot: 1 },
+            { reviewStatus: 'approved' },
+            { applicant: accounts.hr.id },
+        ]) {
+            expect((await call('applicant', '', { ...submission(), ...patch })).statusCode).toBe(400);
+        }
+        expect(await CompanyReview.countDocuments()).toBe(0);
+    });
+    it('enforces three total across jobs under contention, separately per applicant and company', async () => {
+        await hire();
+        await hire();
+        await hire(1);
+        await hire(0, 'other-applicant');
+        const responses = await Promise.all(Array.from({ length: 8 }, () => call('applicant', '', submission())));
+        expect(responses.map((r) => r.statusCode).sort()).toEqual([201, 201, 201, 409, 409, 409, 409, 409]);
+        expect(await CompanyReview.countDocuments()).toBe(3);
+        expect((await call('applicant', '', submission(1))).statusCode).toBe(201);
+        expect((await call('other-applicant', '', submission())).statusCode).toBe(201);
+    });
+    it('counts reviews that predate the quota index', async () => {
+        await hire();
+        await record();
+        await record();
+        expect((await call('applicant', '', submission())).statusCode).toBe(201);
+        expect((await call('applicant', '', submission())).statusCode).toBe(409);
     });
 });
