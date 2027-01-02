@@ -1,3 +1,4 @@
+import Job from '../../../models/enterprise/job/job.js';
 import { acceptedCompanies, remainingReviews, validateReview, publishReview } from './submission.js';
 import { filterReviews, searchName } from './reviewFilters.js';
 import mongoose from 'mongoose';
@@ -80,7 +81,7 @@ export default class CompanyReviewController {
         }
 
         const { match, order } = await filterReviews(filters, scope);
-        const [items, [stats], salaryRanges] = await Promise.all([
+        const [items, [stats], salaryRanges, industries] = await Promise.all([
             CompanyReview.find(match)
                 .select(publicFields)
                 .populate('company', 'name')
@@ -95,6 +96,7 @@ export default class CompanyReviewController {
                 { $group: { _id: null, total: { $sum: '$count' }, sum: { $sum: '$score' }, top: { $first: '$_id' } } },
             ]),
             CompanyReview.distinct('salaryRange', scope),
+            Job.distinct('industry', scope.company ? { company: scope.company } : {}),
         ]);
 
         const top = stats && (company || (await Company.findById(stats.top).select('name').lean()));
@@ -106,6 +108,7 @@ export default class CompanyReviewController {
         for (const { review, ...response } of responses) byReview.get(String(review)).push(response);
         return {
             company,
+            industries: industries.filter(Boolean).sort(),
             salaryRanges: salaryRanges.filter(Boolean).sort(),
             items: items.map((item) => ({ ...item, responses: byReview.get(String(item._id)) })),
             page: Number(page),

@@ -278,3 +278,22 @@ describe('UCP48 • structured anonymous publication', () => {
         expect((await call('applicant', '', submission())).statusCode).toBe(409);
     });
 });
+
+it('UCP49 intersects industry, company name and rating without duplicating reviews across jobs', async () => {
+    await hire();
+    await hire();
+    await hire(0, 'other-applicant', 'Accepted', 'finance');
+    await hire(1, 'other-applicant', 'Accepted', 'retail');
+    await record();
+    await record(1);
+    const read = async (query) => (await call('applicant', '?' + query)).json();
+    expect((await read('industry=technical&rating=5')).total).toBe(1);
+    expect((await read('industry=finance&search=Company%20A')).total).toBe(1);
+    expect((await read('industry=retail&search=Company%20A')).total).toBe(0);
+    expect((await read('industry=retail&companyId=' + companies[0].id)).total).toBe(0);
+    expect((await call('hr', '/hr?industry=retail')).json()).toMatchObject({
+        industries: ['finance', 'technical'],
+        total: 0,
+    });
+    expect((await call('applicant', '?industry=unknown')).statusCode).toBe(400);
+});

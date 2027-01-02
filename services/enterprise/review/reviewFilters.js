@@ -1,3 +1,4 @@
+import Job from '../../../models/enterprise/job/job.js';
 import ApiError from '../../../util/ApiError.js';
 import Company from '../../../models/enterprise/company/company.js';
 
@@ -14,7 +15,7 @@ export function searchName(search) {
     return { $regex: search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' };
 }
 
-export async function filterReviews({ rating, salaryRange, search, sort = 'latest' }, scope) {
+export async function filterReviews({ rating, salaryRange, search, industry, sort = 'latest' }, scope) {
     if (typeof sort !== 'string' || !Object.hasOwn(sorts, sort)) throw new ApiError(400, 'Invalid sorting option.');
     const match = { ...scope };
     if (rating !== undefined) {
@@ -31,6 +32,14 @@ export async function filterReviews({ rating, salaryRange, search, sort = 'lates
         const companyFilter = { name: searchName(search) };
         if (scope.company) companyFilter._id = scope.company;
         match.company = { $in: await Company.distinct('_id', companyFilter) };
+    }
+    if (industry !== undefined) {
+        if (typeof industry !== 'string' || !Job.schema.path('industry').enumValues.includes(industry)) {
+            throw new ApiError(400, 'Invalid industry.');
+        }
+        const query = { industry };
+        if (match.company) query.company = match.company;
+        match.company = { $in: await Job.distinct('company', query) };
     }
     return { match, order: sorts[sort] };
 }
